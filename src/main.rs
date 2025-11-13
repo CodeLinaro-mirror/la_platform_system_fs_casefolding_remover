@@ -33,7 +33,9 @@ use android_os_casefoldingremover::aidl::android::os::casefoldingremover::ICasef
 use binder::{BinderFeatures, Interface};
 use log::{error, info};
 use rustix::fd::AsRawFd;
-use rustix::fs::{chmod, chown, open, stat, Gid, Mode, OFlags, Uid};
+use rustix::fs::{
+    chmod, chown, getxattr, open, setxattr, stat, Gid, Mode, OFlags, Uid, XattrFlags,
+};
 use rustutils::android::system_properties;
 use std::{fs, io, path::Path};
 
@@ -157,6 +159,7 @@ fn adjust_casefolding() -> io::Result<bool> {
 
     // Create /data/media/temp, move to /data/media_temp, set casefold flag
     fs::create_dir(media.join(temp))?;
+    copy_directory_metadata(media, &media.join(temp))?;
     fs::rename(media.join(temp), media_temp)?;
     set_casefolded(media_temp, enabled)?;
 
@@ -278,6 +281,10 @@ fn move_folder(source: &Path, dest: &Path) -> io::Result<()> {
         )));
     }
 
+    if !source.exists() {
+        return Ok(());
+    }
+
     let enabled = read_prop(STATUS_PROP)? == "Enabling";
 
     match link_recursively(source, dest) {
@@ -384,6 +391,32 @@ fn link_recursively(source: &Path, dest: &Path) -> io::Result<()> {
 /// * `source_path` - The path to the source directory.
 /// * `destination_path` - The path to the destination directory.
 fn copy_directory_metadata(source_path: &Path, destination_path: &Path) -> io::Result<()> {
+    const SELINUX_LABEL: &str = "security.selinux";
+    let mut attr: Vec<u8> = Vec::new();
+    let size = getxattr(source_path, SELINUX_LABEL, &mut attr).map_err(|e| {
+        io::Error::other(format!(
+            "Error getting size of selinux label from {}: {}",
+            source_path.display(),
+            e
+        ))
+    })?;
+    attr.resize(size, 0u8);
+    getxattr(source_path, SELINUX_LABEL, &mut attr).map_err(|e| {
+        io::Error::other(format!(
+            "Error reading selinux label from {}: {}",
+            source_path.display(),
+            e
+        ))
+    })?;
+    setxattr(destination_path, SELINUX_LABEL, &attr, XattrFlags::empty()).map_err(|e| {
+        io::Error::other(format!(
+            "Error writing selinux label {} to {}: {}",
+            String::from_utf8_lossy(&attr),
+            destination_path.display(),
+            e
+        ))
+    })?;
+
     let source_stat = stat(source_path)?;
     chmod(destination_path, Mode::from_raw_mode(source_stat.st_mode))?;
     chown(
