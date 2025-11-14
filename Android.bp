@@ -1,0 +1,51 @@
+// system/core/casefolding_remover/Android.bp
+
+aidl_interface {
+    name: "android.os.casefoldingremover",
+    srcs: ["android/os/casefoldingremover/*.aidl"],
+    unstable: true, // Add during development until the interface is stabilized.
+    backend: {
+        rust: {
+            enabled: true,
+        },
+        cpp: {
+            enabled: true,
+        },
+    },
+}
+
+cc_library_static {
+    name: "libcasefoldingremover",
+    srcs: [
+        "android/os/casefoldingremover/*.aidl",
+    ],
+    shared_libs: [
+        "libbase",
+        "libbinder",
+    ],
+    aidl: {
+        export_aidl_headers: true,
+    },
+}
+
+// Define a rust_binary module for your executable
+rust_binary {
+    name: "casefolding_remover",
+    srcs: [
+        "src/main.rs",
+    ],
+
+    rustlibs: [
+        "android.os.casefoldingremover-rust",
+        "libandroid_logger",
+        "libanyhow",
+        "liblibc",
+        "liblog_rust",
+        "libnix",
+        "librustutils",
+        "librustix",
+        "libbinder_rs",
+    ],
+
+    init_rc: ["casefolding_remover.rc"],
+}
